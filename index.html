@@ -852,5 +852,88 @@
   })();
 </script>
 
+<script>
+/* ===== Autosave: kept on refresh, erased when the tab is closed (sessionStorage) ===== */
+(function () {
+  const KEY_F = 'deedForm.v1.fields';
+  const KEY_I = 'deedForm.v1.images';
+  let imagesReady = false, timer = null;
+
+  const store = {
+    get(k) { try { return JSON.parse(sessionStorage.getItem(k) || 'null'); } catch (e) { return null; } },
+    set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  };
+
+  const fields = () => Array.from(document.querySelectorAll('#deedForm input'))
+    .filter((el) => el.type !== 'hidden' && el.type !== 'file' && !el.readOnly);
+
+  function saveFields() {
+    store.set(KEY_F, fields().map((el) => el.type === 'checkbox' ? el.checked : el.value));
+  }
+
+  function saveImages() {
+    const list = [];
+    paper.querySelectorAll(':scope > .floating-img-wrapper').forEach((w) => {
+      const img = w.querySelector('img');
+      if (!img) return;
+      list.push({
+        src: img.src,
+        left: w.style.left, top: w.style.top, width: w.style.width, height: w.style.height,
+        rot: w.dataset.rot || '0'
+      });
+    });
+    store.set(KEY_I, list);
+  }
+
+  function save() {
+    saveFields();
+    if (imagesReady) saveImages();
+  }
+  function schedule() { clearTimeout(timer); timer = setTimeout(save, 350); }
+
+  function restore() {
+    // text fields (the linked Scholar / Co-Maker / Date of Return fields come back in sync)
+    const saved = store.get(KEY_F);
+    if (saved) {
+      fields().forEach((el, i) => {
+        if (i >= saved.length) return;
+        if (el.type === 'checkbox') el.checked = !!saved[i]; else el.value = saved[i];
+      });
+    }
+
+    // pictures and signatures
+    const imgs = store.get(KEY_I) || [];
+    let pending = imgs.length;
+    const done = () => { if (--pending <= 0) imagesReady = true; };
+    if (!pending) imagesReady = true;
+    imgs.forEach((d) => {
+      createMovableImage(d.src, 0, 0);
+      const w = paper.lastElementChild;
+      w.classList.remove('selected');
+      const img = w.querySelector('img');
+      img.addEventListener('load', () => {
+        w.style.width = d.width; w.style.height = d.height;
+        w.style.left = d.left; w.style.top = d.top;
+        w.dataset.rot = d.rot; w.style.setProperty('--rot', d.rot + 'deg');
+        done();
+      });
+      img.addEventListener('error', done);
+    });
+    setTimeout(() => { imagesReady = true; }, 4000);   // safety net
+
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    window.scrollTo(0, 0);
+  }
+
+  restore();
+
+  ['input', 'change', 'click', 'keyup', 'pointerup'].forEach((ev) => document.addEventListener(ev, schedule, true));
+  new MutationObserver(schedule).observe(document.querySelector('.workspace'),
+    { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'data-rot'] });
+  window.addEventListener('pagehide', save);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+})();
+</script>
+  
 </body>
 </html>
